@@ -46,7 +46,7 @@ export default function JobsPage({ onOpenJob }: { onOpenJob?: (id: string) => vo
       setTimeout(() => {
         const last = state.jobs[state.jobs.length - 1]
         if (last && onOpenJob) onOpenJob(last.id)
-      }, 0)
+      }, 100)
     }
     
     // Try to prefill from page if enabled

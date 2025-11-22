@@ -14,7 +14,7 @@ const OFFICE_OPTIONS: { value: OfficeLocation; label: string; icon: string }[] =
 
 export default function JobDetailPage({ jobId, onBack }: { jobId: string | null; onBack: () => void }) {
   const { state, actions } = useAppState()
-  const job = useMemo(() => state.jobs.find(j => j.id === jobId) || null, [state.jobs, jobId])
+  const jobMaybe = useMemo(() => state.jobs.find(j => j.id === jobId) || null, [state.jobs, jobId])
   const [showStatusMenu, setShowStatusMenu] = useState(false)
   const [showOfficeMenu, setShowOfficeMenu] = useState(false)
   const [showAddLink, setShowAddLink] = useState(false)
@@ -43,7 +43,7 @@ export default function JobDetailPage({ jobId, onBack }: { jobId: string | null;
     return () => document.removeEventListener('mousedown', closeOnOutside)
   }, [])
 
-  if (!job) {
+  if (!jobMaybe) {
     return (
       <div className="jobs-page">
         <h3 style={{ margin: 0, marginBottom: 12 }}>Job not found</h3>
@@ -51,6 +51,8 @@ export default function JobDetailPage({ jobId, onBack }: { jobId: string | null;
       </div>
     )
   }
+
+  const job: Job = jobMaybe
 
   const update = (patch: Partial<Job>) => actions.updateJob(job.id, { ...patch, updatedAt: Date.now() })
 
@@ -69,6 +71,7 @@ export default function JobDetailPage({ jobId, onBack }: { jobId: string | null;
         if (data.description) filteredData.description = data.description
         if (data.recruiter) filteredData.recruiter = data.recruiter
         if (data.link) filteredData.link = data.link
+        if (data.links) filteredData.links = data.links
         
         if (Object.keys(filteredData).length > 0) {
           update(filteredData)
@@ -140,7 +143,7 @@ export default function JobDetailPage({ jobId, onBack }: { jobId: string | null;
         />
       </div>
 
-      {/* Office location, Link, and Status - in a flex row */}
+      {/* Office location, status, and links in a flex row */}
       <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
         {/* Office location */}
         <div className="d-flex align-items-center gap-2" style={{ position: 'relative' }}>
@@ -200,130 +203,145 @@ export default function JobDetailPage({ jobId, onBack }: { jobId: string | null;
           />
         </div>
 
-        {/* Links */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
-          {job.links && job.links.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-              {job.links.map(link => (
-                <div key={link.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '2px', background: 'var(--panel-bg)', border: '1px solid var(--border)', borderRadius: '4px', padding: '2px 6px' }}>
-                  <a
-                    className="detail-btn"
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={link.url}
-                    style={{ textDecoration: 'none', fontSize: '13px' }}
-                  >
-                    🌐 {link.previewText || 'Open Link'}
-                  </a>
-                  <button
-                    onClick={() => actions.removeJobLink(job.id, link.id)}
-                    style={{
-                      background: 'transparent',
-                      border: 'none',
-                      color: 'var(--muted)',
-                      cursor: 'pointer',
-                      padding: '0 4px',
-                      fontSize: '14px',
+        {/* Links and Add Link button */}
+        {job.links && job.links.length > 0 && job.links.map(link => (
+          <button
+            key={link.id}
+            className="detail-btn"
+            onClick={() => window.open(link.url, '_blank', 'noopener,noreferrer')}
+            title={link.url}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              fontSize: '13px',
+            }}
+          >
+            <span>🌐 {link.previewText || 'Open Link'}</span>
+            <span
+              onClick={(e) => {
+                e.stopPropagation()
+                setNewLinkUrl(link.url)
+                setNewLinkPreview(link.previewText || '')
+                setShowAddLink(true)
+              }}
+              style={{
+                cursor: 'pointer',
+                color: 'var(--muted)',
+                fontSize: '14px',
+              }}
+              title="Edit link"
+            >
+              ✏️
+            </span>
+            <span
+              onClick={(e) => {
+                e.stopPropagation()
+                actions.removeJobLink(job.id, link.id)
+              }}
+              style={{
+                cursor: 'pointer',
+                color: 'var(--muted)',
+                fontWeight: 600,
+              }}
+              title="Remove link"
+            >
+              ×
+            </span>
+          </button>
+        ))}
+
+        <button 
+          ref={addLinkBtnRef}
+          className="detail-btn" 
+          onClick={() => {
+            setNewLinkUrl('')
+            setNewLinkPreview('')
+            setShowAddLink(true)
+          }} 
+          title="Add link"
+        >
+          ➕ Add Link
+        </button>
+
+        {showAddLink && addLinkBtnRef.current && (() => {
+          const rect = addLinkBtnRef.current!.getBoundingClientRect()
+          let left = rect.left
+          let top = rect.bottom + 6
+          const popupW = 350
+          const popupH = 150
+          if (left + popupW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - popupW - 8)
+          if (top + popupH > window.innerHeight - 8) top = Math.max(8, rect.top - popupH - 6)
+          return (
+            <div
+              ref={addLinkPopupRef}
+              style={{
+                position: 'fixed',
+                top,
+                left,
+                background: 'var(--panel-bg)',
+                border: '1px solid var(--border)',
+                borderRadius: 8,
+                padding: 10,
+                boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                zIndex: 1000,
+                minWidth: popupW,
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <input
+                  value={newLinkPreview}
+                  onChange={(e) => setNewLinkPreview(e.target.value)}
+                  placeholder="Preview text (optional)"
+                  className="form-control"
+                />
+
+                <input
+                  value={newLinkUrl}
+                  onChange={(e) => setNewLinkUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="form-control"
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && newLinkUrl.trim()) {
+                      actions.addJobLink(job.id, newLinkUrl, newLinkPreview || undefined)
+                      setNewLinkUrl('')
+                      setNewLinkPreview('')
+                      setShowAddLink(false)
+                    } else if (e.key === 'Escape') {
+                      setShowAddLink(false)
+                    }
+                  }}
+                />
+
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <button 
+                    className="btn btn-primary btn-sm" 
+                    onClick={() => {
+                      if (newLinkUrl.trim()) {
+                        actions.addJobLink(job.id, newLinkUrl, newLinkPreview || undefined)
+                        setNewLinkUrl('')
+                        setNewLinkPreview('')
+                        setShowAddLink(false)
+                      }
                     }}
-                    title="Remove link"
                   >
-                    ×
+                    Add
+                  </button>
+                  <button 
+                    className="btn btn-outline-secondary btn-sm" 
+                    onClick={() => {
+                      setNewLinkUrl('')
+                      setNewLinkPreview('')
+                      setShowAddLink(false)
+                    }}
+                  >
+                    Cancel
                   </button>
                 </div>
-              ))}
+              </div>
             </div>
-          )}
-          <div>
-            <button 
-              ref={addLinkBtnRef}
-              className="detail-btn" 
-              onClick={() => setShowAddLink(true)} 
-              title="Add link"
-            >
-              ➕ Add Link
-            </button>
-            {showAddLink && addLinkBtnRef.current && (() => {
-              const rect = addLinkBtnRef.current!.getBoundingClientRect()
-              let left = rect.left
-              let top = rect.bottom + 6
-              const popupW = 350
-              const popupH = 150
-              if (left + popupW > window.innerWidth - 8) left = Math.max(8, window.innerWidth - popupW - 8)
-              if (top + popupH > window.innerHeight - 8) top = Math.max(8, rect.top - popupH - 6)
-              return (
-                <div
-                  ref={addLinkPopupRef}
-                  style={{
-                    position: 'fixed',
-                    top,
-                    left,
-                    background: 'var(--panel-bg)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 8,
-                    padding: 10,
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
-                    zIndex: 1000,
-                    minWidth: popupW,
-                  }}
-                >
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    
-                    <input
-                      value={newLinkPreview}
-                      onChange={(e) => setNewLinkPreview(e.target.value)}
-                      placeholder="Preview text (optional)"
-                      className="form-control"
-                    />
-
-                    <input
-                      value={newLinkUrl}
-                      onChange={(e) => setNewLinkUrl(e.target.value)}
-                      placeholder="https://..."
-                      className="form-control"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && newLinkUrl.trim()) {
-                          actions.addJobLink(job.id, newLinkUrl, newLinkPreview || undefined)
-                          setNewLinkUrl('')
-                          setNewLinkPreview('')
-                          setShowAddLink(false)
-                        } else if (e.key === 'Escape') {
-                          setShowAddLink(false)
-                        }
-                      }}
-                    />
-
-                    <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                      <button 
-                        className="btn btn-primary btn-sm" 
-                        onClick={() => {
-                          if (newLinkUrl.trim()) {
-                            actions.addJobLink(job.id, newLinkUrl, newLinkPreview || undefined)
-                            setNewLinkUrl('')
-                            setNewLinkPreview('')
-                            setShowAddLink(false)
-                          }
-                        }}
-                      >
-                        Add
-                      </button>
-                      <button 
-                        className="btn btn-outline-secondary btn-sm" 
-                        onClick={() => {
-                          setNewLinkUrl('')
-                          setNewLinkPreview('')
-                          setShowAddLink(false)
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              )
-            })()}
-          </div>
-        </div>
+          )
+        })()}
       </div>
 
       {/* Description */}

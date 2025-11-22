@@ -75,6 +75,20 @@ export default defineConfig(({ mode }) => {
       emptyOutDir: true,
       sourcemap: true,
       minify: false,
+      rollupOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          contentScript: path.resolve(__dirname, 'src/contentScript.ts'),
+        },
+        output: {
+          entryFileNames: (chunkInfo) => {
+            if (chunkInfo.name === 'contentScript') {
+              return 'contentScript.js'
+            }
+            return '[name].js'
+          },
+        },
+      },
     },
     base: './',
     publicDir: 'public',

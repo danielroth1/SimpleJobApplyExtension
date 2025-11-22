@@ -23,6 +23,13 @@
       }
     },
     {
+      "label": "firefox:watch-with-vite",
+      "dependsOn": [
+        "vite:watch:firefox"
+      ],
+      "dependsOrder": "parallel"
+    },
+    {
       "label": "npm: build",
       "type": "shell",
       "command": "npm run build",
@@ -75,7 +82,7 @@
         "background": {
           "activeOnStart": true,
           "beginsPattern": ".",
-          "endsPattern": "(watching for file changes|✓ built in)"
+          "endsPattern": "(watching for file changes|✓ built in|✓ Copied Firefox)"
         }
       }
     },

@@ -108,6 +108,13 @@
         "addonPath": "${workspaceFolder}/dist",
         "url": "about:debugging#/runtime/this-firefox",
         "webRoot": "${workspaceFolder}/dist",
+        "profile": "debug-profile",
+        "log": {
+            "consoleLevel": {
+                "default": "Debug",
+                "Debug": "Debug"
+            }
+        },
         "reAttach": true,
         "reloadOnChange": {
             "watch": "${workspaceFolder}/dist/**/*",
@@ -116,7 +123,7 @@
         "pathMappings": [
             {
                 "url": "moz-extension://*/contentScript.js",
-                "path": "${workspaceFolder}/public/contentScript.js"
+                "path": "${workspaceFolder}/dist/contentScript.js"
             },
             {
                 "url": "moz-extension://src",

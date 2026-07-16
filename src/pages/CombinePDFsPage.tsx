@@ -86,24 +86,28 @@ export default function CombinePDFsPage() {
     return result.data.text.trim()
   }
 
+  const optimizePdfBytes = async (pdfBytes: ArrayBuffer, compressionEnabled: boolean, compressionLevel: number) => {
+    if (!compressionEnabled || compressionLevel <= 0) {
+      return pdfBytes
+    }
+
+    const sourcePdf = await PDFDocument.load(pdfBytes)
+    return await sourcePdf.save({ useObjectStreams: true })
+  }
+
   // Save compression settings for a single item
   const saveCompressionSettings = (pdfId: string) => {
     const item = state.pdfItems.find(p => p.id === pdfId)
     if (!item) return
 
-    if (item.type === 'image') {
-      actions.updatePdfItem(pdfId, {
-        imageCompressionEnabled,
-        imageQuality,
-        maxWidth,
-        maxHeight,
-      })
-    } else {
-      actions.updatePdfItem(pdfId, {
-        pdfCompressionEnabled,
-        pdfCompressionLevel,
-      })
-    }
+    actions.updatePdfItem(pdfId, {
+      imageCompressionEnabled,
+      imageQuality,
+      maxWidth,
+      maxHeight,
+      pdfCompressionEnabled,
+      pdfCompressionLevel,
+    })
     setCompressPopup(null)
   }
 
@@ -111,19 +115,14 @@ export default function CombinePDFsPage() {
   const saveGlobalCompressionSettings = () => {
     // Apply settings to all items
     state.pdfItems.forEach(item => {
-      if (item.type === 'image' && imageCompressionEnabled) {
-        actions.updatePdfItem(item.id, {
-          imageCompressionEnabled: true,
-          imageQuality,
-          maxWidth,
-          maxHeight,
-        })
-      } else if (item.type === 'pdf' && pdfCompressionEnabled) {
-        actions.updatePdfItem(item.id, {
-          pdfCompressionEnabled: true,
-          pdfCompressionLevel,
-        })
-      }
+      actions.updatePdfItem(item.id, {
+        imageCompressionEnabled,
+        imageQuality,
+        maxWidth,
+        maxHeight,
+        pdfCompressionEnabled,
+        pdfCompressionLevel,
+      })
     })
     setGlobalCompressPopup(false)
   }
@@ -301,17 +300,16 @@ export default function CombinePDFsPage() {
       try {
         for (const item of state.pdfItems) {
           if (item.type === 'pdf') {
-            let response = await fetch(item.dataUrl)
-            let arrayBuffer = await response.arrayBuffer()
-             
-            // Note: PDF compression with compress-pdf requires Node.js/Ghostscript
-            // For browser-based compression, we'd need a different solution
-            // TODO: Implement browser-compatible PDF compression
-            if (item.pdfCompressionEnabled && item.pdfCompressionLevel !== undefined) {
-              console.warn('PDF compression not yet supported in browser environment')
-            }
-             
-            const pdf = await PDFDocument.load(arrayBuffer)
+            const response = await fetch(item.dataUrl)
+            const arrayBuffer = await response.arrayBuffer()
+
+            const optimizedPdfBytes = await optimizePdfBytes(
+              arrayBuffer,
+              item.pdfCompressionEnabled ?? false,
+              item.pdfCompressionLevel ?? 2
+            )
+
+            const pdf = await PDFDocument.load(optimizedPdfBytes)
             const sourcePages = pdf.getPages()
 
             for (const [pageIndex, sourcePage] of sourcePages.entries()) {
@@ -449,18 +447,18 @@ export default function CombinePDFsPage() {
   // Compression popup components - memoized to prevent re-renders during slider interaction
   const ImageCompressionControls = useMemo(() => (
     <div style={{ marginBottom: 16 }}>
-      {/* <h6 style={{ margin: 0, marginBottom: 8, color: 'var(--text)', fontSize: '14px', fontWeight: '600' }}>
-        🖼️ Image Compression
-      </h6> */}
-      
+
       <div style={{ marginBottom: 12 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)', fontSize: '13px', cursor: 'pointer' }}>
+        <label
+          style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)', fontSize: '13px', cursor: 'pointer' }}
+          title="Apply compression to images, applies only to images (.jpg, .png, etc.)"
+        >
           <input
             type="checkbox"
             checked={imageCompressionEnabled}
             onChange={(e) => setImageCompressionEnabled(e.target.checked)}
           />
-          <span>Apply image compression</span>
+          <span>Compress images</span>
         </label>
       </div>
 
@@ -516,18 +514,18 @@ export default function CombinePDFsPage() {
 
   const PDFCompressionControls = useMemo(() => (
     <div style={{ marginBottom: 16 }}>
-      <h6 style={{ margin: 0, marginBottom: 8, color: 'var(--text)', fontSize: '14px', fontWeight: '600' }}>
-        📄 PDF Compression
-      </h6>
-      
+
       <div style={{ marginBottom: 12 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)', fontSize: '13px', cursor: 'pointer' }}>
+        <label
+          style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text)', fontSize: '13px', cursor: 'pointer' }}
+          title="Apply general pdf compression, applies only to PDF files (.pdf)"
+        >
           <input
             type="checkbox"
             checked={pdfCompressionEnabled}
             onChange={(e) => setPdfCompressionEnabled(e.target.checked)}
           />
-          <span>Apply PDF compression</span>
+          <span>Compress PDFs</span>
         </label>
       </div>
 
@@ -597,15 +595,14 @@ export default function CombinePDFsPage() {
         </div>
 
         <div style={{ marginBottom: '20px', fontSize: '14px', color: 'var(--muted)' }}>
-          Configure compression settings for all files. Settings will be applied when you combine the files.
+          Configure compression settings for the files in the queue. PDF compression is applied directly to PDF inputs without rasterizing pages.
         </div>
 
         {ImageCompressionControls}
-        
+
         <div style={{ borderTop: '1px solid var(--border)', margin: '16px 0' }} />
-        
-        {/* Not supported due to ghost script not available in browser */}
-        {/* <PDFCompressionControls /> */}
+
+        {PDFCompressionControls}
 
         <div style={{ display: 'flex', gap: '12px', marginTop: '24px' }}>
           <button
@@ -625,7 +622,7 @@ export default function CombinePDFsPage() {
         </div>
       </div>
     </div>
-  ), [ImageCompressionControls, saveGlobalCompressionSettings])
+  ), [ImageCompressionControls, PDFCompressionControls, saveGlobalCompressionSettings])
 
   return (
     <div className="combine-pdfs-page">
@@ -663,20 +660,16 @@ export default function CombinePDFsPage() {
                 )}
               </div>
               <div className="pdf-preview-name">{item.fileName}</div>
-              {item.type === 'image' && (<button
+              <button
                 className="pdf-compress-button"
                 onClick={(e) => {
                   e.stopPropagation()
-                  // Load compression settings from item
-                  if (item.type === 'image') {
-                    setImageCompressionEnabled(item.imageCompressionEnabled ?? false)
-                    setImageQuality(item.imageQuality ?? 0.8)
-                    setMaxWidth(item.maxWidth ?? 1920)
-                    setMaxHeight(item.maxHeight ?? 1920)
-                  } else {
-                    setPdfCompressionEnabled(item.pdfCompressionEnabled ?? false)
-                    setPdfCompressionLevel(item.pdfCompressionLevel ?? 2)
-                  }
+                  setImageCompressionEnabled(item.imageCompressionEnabled ?? false)
+                  setImageQuality(item.imageQuality ?? 0.8)
+                  setMaxWidth(item.maxWidth ?? 1920)
+                  setMaxHeight(item.maxHeight ?? 1920)
+                  setPdfCompressionEnabled(item.pdfCompressionEnabled ?? false)
+                  setPdfCompressionLevel(item.pdfCompressionLevel ?? 2)
                   setCompressPopup({ pdfId: item.id })
                 }}
                 title="Compression options"
@@ -694,7 +687,7 @@ export default function CombinePDFsPage() {
                 }}
               >
                 ⚙️
-              </button>)}
+              </button>
             </div>
           ))}
 
@@ -731,7 +724,7 @@ export default function CombinePDFsPage() {
             setPdfCompressionLevel(2)
             setGlobalCompressPopup(true)
           }}
-          disabled={state.pdfItems.filter(item => item.type === 'image').length === 0}
+          disabled={state.pdfItems.length === 0}
           title="Compression options for all files"
           style={{ marginLeft: '8px' }}
         >
@@ -843,6 +836,10 @@ export default function CombinePDFsPage() {
 
             {ImageCompressionControls}
 
+            <div style={{ borderTop: '1px solid var(--border)', margin: '16px 0' }} />
+
+            {PDFCompressionControls}
+ 
             <div style={{ display: 'flex', gap: '12px', marginTop: '20px' }}>
               <button
                 className="btn btn-primary"

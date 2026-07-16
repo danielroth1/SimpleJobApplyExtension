@@ -1,7 +1,14 @@
 import React, { useState, useRef, useMemo } from 'react'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import * as pdfjsLib from 'pdfjs-dist'
+import pdfjsWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { createWorker } from 'tesseract.js'
 import { useAppState } from '../state/AppStateContext'
 import { PDFItem } from '../state/types'
+
+if (typeof window !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorker
+}
 
 export default function CombinePDFsPage() {
   const { state, actions } = useAppState()
@@ -22,6 +29,9 @@ export default function CombinePDFsPage() {
   // PDF compression state
   const [pdfCompressionEnabled, setPdfCompressionEnabled] = useState(false)
   const [pdfCompressionLevel, setPdfCompressionLevel] = useState(2) // 0-3
+
+  // OCR mode state
+  const [ocrModeEnabled, setOcrModeEnabled] = useState(false)
 
   // Extract single image compression logic
   const compressSingleImage = async (
@@ -52,6 +62,28 @@ export default function CombinePDFsPage() {
     
     ctx.drawImage(img, 0, 0, width, height)
     return canvas.toDataURL('image/jpeg', quality)
+  }
+
+  const renderPdfPageToImageDataUrl = async (pdfDataUrl: string, pageIndex: number) => {
+    const response = await fetch(pdfDataUrl)
+    const arrayBuffer = await response.arrayBuffer()
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise
+    const page = await pdf.getPage(pageIndex + 1)
+    const viewport = page.getViewport({ scale: 2 })
+
+    const canvas = document.createElement('canvas')
+    canvas.width = viewport.width
+    canvas.height = viewport.height
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas context not available')
+
+    await page.render({ canvasContext: ctx, viewport }).promise
+    return canvas.toDataURL('image/png')
+  }
+
+  const ocrImageDataUrl = async (worker: Awaited<ReturnType<typeof createWorker>>, imageDataUrl: string) => {
+    const result = await worker.recognize(imageDataUrl)
+    return result.data.text.trim()
   }
 
   // Save compression settings for a single item
@@ -234,7 +266,7 @@ export default function CombinePDFsPage() {
 
     try {
       const mergedPdf = await PDFDocument.create()
-
+ 
       // First pass: determine maximum width from all PDFs
       let maxWidth = 0
       for (const item of state.pdfItems) {
@@ -249,81 +281,148 @@ export default function CombinePDFsPage() {
           }
         }
       }
-      
+       
       // If no PDFs, use a default A4 width (595 points)
       if (maxWidth === 0) {
         maxWidth = 595
       }
-      
-      for (const item of state.pdfItems) {
-        
-        if (item.type === 'pdf') {
-          let response = await fetch(item.dataUrl)
-          let arrayBuffer = await response.arrayBuffer()
-          
-          // Note: PDF compression with compress-pdf requires Node.js/Ghostscript
-          // For browser-based compression, we'd need a different solution
-          // TODO: Implement browser-compatible PDF compression
-          if (item.pdfCompressionEnabled && item.pdfCompressionLevel !== undefined) {
-            console.warn('PDF compression not yet supported in browser environment')
-          }
-          
-          const pdf = await PDFDocument.load(arrayBuffer)
-          const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices())
-          
-          // Scale pages to match maxWidth
-          copiedPages.forEach((page) => {
-            const { width, height } = page.getSize()
-            if (width !== maxWidth) {
-              const scale = maxWidth / width
-              page.scale(scale, scale)
-            }
-            mergedPdf.addPage(page)
-          })
-        } else if (item.type === 'image') {
-          let imageDataUrl = item.dataUrl
-          
-          // Apply image compression if enabled
-          if (item.imageCompressionEnabled) {
-            imageDataUrl = await compressSingleImage(
-              item.dataUrl,
-              item.imageQuality ?? 0.8,
-              item.maxWidth ?? 1920,
-              item.maxHeight ?? 1920
-            )
-          }
-          
-          const response = await fetch(imageDataUrl)
-          const arrayBuffer = await response.arrayBuffer()
-          
-          let image
-          if (imageDataUrl.startsWith('data:image/png')) {
-            image = await mergedPdf.embedPng(arrayBuffer)
-          } else if (imageDataUrl.startsWith('data:image/jpeg') || imageDataUrl.startsWith('data:image/jpg')) {
-            image = await mergedPdf.embedJpg(arrayBuffer)
-          } else {
-            console.warn('Unsupported image type:', item.fileName)
-            continue
-          }
-          
-          // Scale image to match maxWidth while preserving aspect ratio
-          const scale = maxWidth / image.width
-          const scaledWidth = maxWidth
-          const scaledHeight = image.height * scale
-          
-          const page = mergedPdf.addPage([scaledWidth, scaledHeight])
-          page.drawImage(image, {
-            x: 0,
-            y: 0,
-            width: scaledWidth,
-            height: scaledHeight,
-          })
+
+      let worker: Awaited<ReturnType<typeof createWorker>> | null = null
+      if (ocrModeEnabled) {
+        try {
+          worker = await createWorker('eng')
+        } catch (error) {
+          console.warn('OCR worker could not be initialized:', error)
         }
       }
 
+      const font = await mergedPdf.embedFont(StandardFonts.Helvetica)
+
+      try {
+        for (const item of state.pdfItems) {
+          if (item.type === 'pdf') {
+            let response = await fetch(item.dataUrl)
+            let arrayBuffer = await response.arrayBuffer()
+             
+            // Note: PDF compression with compress-pdf requires Node.js/Ghostscript
+            // For browser-based compression, we'd need a different solution
+            // TODO: Implement browser-compatible PDF compression
+            if (item.pdfCompressionEnabled && item.pdfCompressionLevel !== undefined) {
+              console.warn('PDF compression not yet supported in browser environment')
+            }
+             
+            const pdf = await PDFDocument.load(arrayBuffer)
+            const sourcePages = pdf.getPages()
+
+            for (const [pageIndex, sourcePage] of sourcePages.entries()) {
+              if (ocrModeEnabled && worker) {
+                const renderedImageDataUrl = await renderPdfPageToImageDataUrl(item.dataUrl, pageIndex)
+                const response = await fetch(renderedImageDataUrl)
+                const imageArrayBuffer = await response.arrayBuffer()
+                const image = await mergedPdf.embedPng(imageArrayBuffer)
+                const { width, height } = sourcePage.getSize()
+                const scale = maxWidth / width
+                const scaledWidth = maxWidth
+                const scaledHeight = height * scale
+
+                const page = mergedPdf.addPage([scaledWidth, scaledHeight])
+                page.drawImage(image, {
+                  x: 0,
+                  y: 0,
+                  width: scaledWidth,
+                  height: scaledHeight,
+                })
+
+                try {
+                  const ocrText = await ocrImageDataUrl(worker, renderedImageDataUrl)
+                  if (ocrText) {
+                    page.drawText(ocrText, {
+                      x: 6,
+                      y: scaledHeight - 18,
+                      size: 8,
+                      font,
+                      color: rgb(255, 255, 255),
+                    })
+                  }
+                } catch (error) {
+                  console.warn('OCR failed for a PDF page:', error)
+                }
+              } else {
+                const [copiedPage] = await mergedPdf.copyPages(pdf, [pageIndex])
+                const { width, height } = copiedPage.getSize()
+                if (width !== maxWidth) {
+                  const scale = maxWidth / width
+                  copiedPage.scale(scale, scale)
+                }
+                mergedPdf.addPage(copiedPage)
+              }
+            }
+          } else if (item.type === 'image') {
+            let imageDataUrl = item.dataUrl
+             
+            // Apply image compression if enabled
+            if (item.imageCompressionEnabled) {
+              imageDataUrl = await compressSingleImage(
+                item.dataUrl,
+                item.imageQuality ?? 0.8,
+                item.maxWidth ?? 1920,
+                item.maxHeight ?? 1920
+              )
+            }
+             
+            const response = await fetch(imageDataUrl)
+            const arrayBuffer = await response.arrayBuffer()
+             
+            let image
+            if (imageDataUrl.startsWith('data:image/png')) {
+              image = await mergedPdf.embedPng(arrayBuffer)
+            } else if (imageDataUrl.startsWith('data:image/jpeg') || imageDataUrl.startsWith('data:image/jpg')) {
+              image = await mergedPdf.embedJpg(arrayBuffer)
+            } else {
+              console.warn('Unsupported image type:', item.fileName)
+              continue
+            }
+             
+            // Scale image to match maxWidth while preserving aspect ratio
+            const scale = maxWidth / image.width
+            const scaledWidth = maxWidth
+            const scaledHeight = image.height * scale
+             
+            const page = mergedPdf.addPage([scaledWidth, scaledHeight])
+            page.drawImage(image, {
+              x: 0,
+              y: 0,
+              width: scaledWidth,
+              height: scaledHeight,
+            })
+
+            if (ocrModeEnabled && worker) {
+              try {
+                const ocrText = await ocrImageDataUrl(worker, imageDataUrl)
+                if (ocrText) {
+                  page.drawText(ocrText, {
+                    x: 6,
+                    y: scaledHeight - 18,
+                    size: 8,
+                    font,
+                    color: rgb(255, 255, 255),
+                  })
+                }
+              } catch (error) {
+                console.warn('OCR failed for an image:', error)
+              }
+            }
+          }
+        }
+      } finally {
+        if (worker) {
+          await worker.terminate()
+        }
+      }
+ 
       const mergedPdfBytes = await mergedPdf.save()
       const blob = new Blob([mergedPdfBytes as unknown as BlobPart], { type: 'application/pdf' })
-
+ 
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -638,6 +737,16 @@ export default function CombinePDFsPage() {
         >
           <span className="combine-icon">⚙️</span>
           <span>Compression Options</span>
+        </button>
+
+        <button
+          className={`btn ${ocrModeEnabled ? 'btn-primary' : 'btn-secondary'} combine-btn`}
+          onClick={() => setOcrModeEnabled(prev => !prev)}
+          title="Enable OCR text layer for the generated PDF. This makes text inside images selectable and searchable."
+          style={{ marginLeft: '8px' }}
+        >
+          <span className="combine-icon">🔍</span>
+          <span>{'OCR PDF'}</span>
         </button>
       </div>
 

@@ -58,6 +58,7 @@ export type PDFItem = {
   fileName: string
   dataUrl: string // Base64 encoded PDF or image for persistence
   type: 'pdf' | 'image' // Track file type
+  selected?: boolean // Whether this item is selected for combining
   // Compression settings for images
   imageCompressionEnabled?: boolean
   imageQuality?: number // 0.1 to 1.0

@@ -31,6 +31,12 @@ export default function CombinePDFsPage() {
   const [pdfCompressionEnabled, setPdfCompressionEnabled] = useState(false)
   const [pdfCompressionLevel, setPdfCompressionLevel] = useState(2) // 0-3
 
+  // Selection state
+  const selectedCount = state.pdfItems.filter(item => item.selected !== false).length
+  const totalCount = state.pdfItems.length
+  const allSelected = totalCount > 0 && selectedCount === totalCount
+  const noneSelected = selectedCount === 0
+
   // Extract single image compression logic
   const compressSingleImage = async (
     dataUrl: string,
@@ -256,8 +262,10 @@ export default function CombinePDFsPage() {
 
   // Combine PDFs with compression
   const combinePDFs = async () => {
-    if (state.pdfItems.length === 0) {
-      alert('Please add at least one file')
+    const selectedItems = state.pdfItems.filter(item => item.selected !== false)
+
+    if (selectedItems.length === 0) {
+      alert('Please select at least one file to combine')
       return
     }
 
@@ -267,7 +275,7 @@ export default function CombinePDFsPage() {
  
       // First pass: determine maximum width from all PDFs
       let maxWidth = 0
-      for (const item of state.pdfItems) {
+      for (const item of selectedItems) {
         if (item.type === 'pdf') {
           const response = await fetch(item.dataUrl)
           const arrayBuffer = await response.arrayBuffer()
@@ -297,7 +305,7 @@ export default function CombinePDFsPage() {
       const font = await mergedPdf.embedFont(StandardFonts.Helvetica)
 
       try {
-        for (const item of state.pdfItems) {
+        for (const item of selectedItems) {
           if (item.type === 'pdf') {
             const response = await fetch(item.dataUrl)
             const arrayBuffer = await response.arrayBuffer()
@@ -627,6 +635,38 @@ export default function CombinePDFsPage() {
 
   return (
     <div className="combine-pdfs-page">
+      {totalCount > 0 && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginBottom: '8px' }}>
+          <button
+            className="btn btn-small btn-secondary"
+            onClick={() => {
+              state.pdfItems.forEach(item => {
+                if (item.selected === false) {
+                  actions.updatePdfItem(item.id, { selected: true })
+                }
+              })
+            }}
+            disabled={allSelected}
+            title="Select all items"
+          >
+            Select All
+          </button>
+          <button
+            className="btn btn-small btn-secondary"
+            onClick={() => {
+              state.pdfItems.forEach(item => {
+                if (item.selected !== false) {
+                  actions.updatePdfItem(item.id, { selected: false })
+                }
+              })
+            }}
+            disabled={noneSelected}
+            title="Unselect all items"
+          >
+            Unselect All
+          </button>
+        </div>
+      )}
       <div 
         className="pdf-drop-zone"
         onDrop={handleDrop}
@@ -653,11 +693,30 @@ export default function CombinePDFsPage() {
               title={item.fileName}
               style={{ position: 'relative' }}
             >
-              <div className="pdf-preview-thumbnail">
+              <div className="pdf-preview-thumbnail" style={{ position: 'relative' }}>
+                <input
+                  type="checkbox"
+                  checked={item.selected !== false}
+                  onChange={(e) => {
+                    e.stopPropagation()
+                    actions.updatePdfItem(item.id, { selected: e.target.checked })
+                  }}
+                  title={item.selected !== false ? 'Exclude from combine' : 'Include in combine'}
+                  style={{
+                    position: 'absolute',
+                    top: 4,
+                    left: 4,
+                    zIndex: 2,
+                    width: '18px',
+                    height: '18px',
+                    cursor: 'pointer',
+                    accentColor: 'var(--accent, #4a90d9)',
+                  }}
+                />
                 {item.type === 'image' ? (
-                  <img src={item.dataUrl} alt={item.fileName} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '4px' }} />
+                  <img src={item.dataUrl} alt={item.fileName} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '4px', opacity: item.selected !== false ? 1 : 0.4 }} />
                 ) : (
-                  <span className="pdf-icon" style={{ opacity: 0.3 }}>📄</span>
+                  <span className="pdf-icon" style={{ opacity: item.selected !== false ? 0.3 : 0.1 }}>📄</span>
                 )}
               </div>
               <div className="pdf-preview-name">{item.fileName}</div>
@@ -707,8 +766,8 @@ export default function CombinePDFsPage() {
         <button
           className="btn btn-primary combine-btn"
           onClick={combinePDFs}
-          disabled={state.pdfItems.length === 0}
-          title="Combine all files into a single PDF"
+          disabled={noneSelected}
+          title="Combine all selected files into a single PDF"
         >
           <span className="combine-icon">🔗</span>
           <span>Combine to PDF</span>
@@ -914,7 +973,7 @@ export default function CombinePDFsPage() {
               Combining PDFs…
             </p>
             <p style={{ color: 'var(--muted)', fontSize: '13px', margin: '8px 0 0' }}>
-              Processing {state.pdfItems.length} file{state.pdfItems.length !== 1 ? 's' : ''}
+              Processing {selectedCount} file{selectedCount !== 1 ? 's' : ''}
             </p>
           </div>
         </div>

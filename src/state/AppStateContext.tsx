@@ -676,6 +676,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       fileName,
       dataUrl,
       type,
+      selected: true,
     }
     setState(prev => ({ ...prev, pdfItems: [...prev.pdfItems, newPdf] }))
   }, [])

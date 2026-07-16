@@ -19,6 +19,7 @@ export default function CombinePDFsPage() {
   const [replacingPdfId, setReplacingPdfId] = useState<string | null>(null)
   const [compressPopup, setCompressPopup] = useState<{ pdfId: string; } | null>(null)
   const [globalCompressPopup, setGlobalCompressPopup] = useState(false)
+  const [combining, setCombining] = useState(false)
   
   // Image compression state
   const [imageCompressionEnabled, setImageCompressionEnabled] = useState(false)
@@ -29,9 +30,6 @@ export default function CombinePDFsPage() {
   // PDF compression state
   const [pdfCompressionEnabled, setPdfCompressionEnabled] = useState(false)
   const [pdfCompressionLevel, setPdfCompressionLevel] = useState(2) // 0-3
-
-  // OCR mode state
-  const [ocrModeEnabled, setOcrModeEnabled] = useState(false)
 
   // Extract single image compression logic
   const compressSingleImage = async (
@@ -263,6 +261,7 @@ export default function CombinePDFsPage() {
       return
     }
 
+    setCombining(true)
     try {
       const mergedPdf = await PDFDocument.create()
  
@@ -287,7 +286,7 @@ export default function CombinePDFsPage() {
       }
 
       let worker: Awaited<ReturnType<typeof createWorker>> | null = null
-      if (ocrModeEnabled) {
+      if (state.ocrModeEnabled) {
         try {
           worker = await createWorker('eng')
         } catch (error) {
@@ -313,7 +312,7 @@ export default function CombinePDFsPage() {
             const sourcePages = pdf.getPages()
 
             for (const [pageIndex, sourcePage] of sourcePages.entries()) {
-              if (ocrModeEnabled && worker) {
+              if (state.ocrModeEnabled && worker) {
                 const renderedImageDataUrl = await renderPdfPageToImageDataUrl(item.dataUrl, pageIndex)
                 const response = await fetch(renderedImageDataUrl)
                 const imageArrayBuffer = await response.arrayBuffer()
@@ -394,7 +393,7 @@ export default function CombinePDFsPage() {
               height: scaledHeight,
             })
 
-            if (ocrModeEnabled && worker) {
+            if (state.ocrModeEnabled && worker) {
               try {
                 const ocrText = await ocrImageDataUrl(worker, imageDataUrl)
                 if (ocrText) {
@@ -432,6 +431,8 @@ export default function CombinePDFsPage() {
     } catch (error) {
       console.error('Error combining files:', error)
       alert('Failed to combine files. Please try again.')
+    } finally {
+      setCombining(false)
     }
   }
 
@@ -716,12 +717,23 @@ export default function CombinePDFsPage() {
         <button
           className="btn btn-secondary combine-btn"
           onClick={() => {
-            setImageCompressionEnabled(false)
-            setImageQuality(0.8)
-            setMaxWidth(1920)
-            setMaxHeight(1920)
-            setPdfCompressionEnabled(false)
-            setPdfCompressionLevel(2)
+            // Load settings from first item that has them, or use defaults
+            const firstItem = state.pdfItems.find(item => item.imageCompressionEnabled !== undefined || item.pdfCompressionEnabled !== undefined)
+            if (firstItem) {
+              setImageCompressionEnabled(firstItem.imageCompressionEnabled ?? false)
+              setImageQuality(firstItem.imageQuality ?? 0.8)
+              setMaxWidth(firstItem.maxWidth ?? 1920)
+              setMaxHeight(firstItem.maxHeight ?? 1920)
+              setPdfCompressionEnabled(firstItem.pdfCompressionEnabled ?? false)
+              setPdfCompressionLevel(firstItem.pdfCompressionLevel ?? 2)
+            } else {
+              setImageCompressionEnabled(false)
+              setImageQuality(0.8)
+              setMaxWidth(1920)
+              setMaxHeight(1920)
+              setPdfCompressionEnabled(false)
+              setPdfCompressionLevel(2)
+            }
             setGlobalCompressPopup(true)
           }}
           disabled={state.pdfItems.length === 0}
@@ -733,8 +745,8 @@ export default function CombinePDFsPage() {
         </button>
 
         <button
-          className={`btn ${ocrModeEnabled ? 'btn-primary' : 'btn-secondary'} combine-btn`}
-          onClick={() => setOcrModeEnabled(prev => !prev)}
+          className={`btn ${state.ocrModeEnabled ? 'btn-primary' : 'btn-secondary'} combine-btn`}
+          onClick={() => actions.toggleOcrMode()}
           title="Enable OCR text layer for the generated PDF. This makes text inside images selectable and searchable."
           style={{ marginLeft: '8px' }}
         >
@@ -861,6 +873,52 @@ export default function CombinePDFsPage() {
       )}
 
       {globalCompressPopup && GlobalCompressionPopup}
+
+      {combining && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: 'rgba(0, 0, 0, 0.6)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10001,
+          }}
+        >
+          <div
+            style={{
+              background: 'var(--panel-bg)',
+              borderRadius: '16px',
+              padding: '32px 48px',
+              textAlign: 'center',
+              boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)',
+            }}
+          >
+            <div
+              style={{
+                width: '48px',
+                height: '48px',
+                border: '4px solid var(--border)',
+                borderTop: '4px solid var(--primary)',
+                borderRadius: '50%',
+                animation: 'spin 0.8s linear infinite',
+                margin: '0 auto 16px',
+              }}
+            />
+            <p style={{ color: 'var(--text)', fontSize: '16px', margin: 0, fontWeight: 500 }}>
+              Combining PDFs…
+            </p>
+            <p style={{ color: 'var(--muted)', fontSize: '13px', margin: '8px 0 0' }}>
+              Processing {state.pdfItems.length} file{state.pdfItems.length !== 1 ? 's' : ''}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -94,6 +94,7 @@ export type AppState = {
   // Settings
   forceUniqueColors: boolean
   prefillNewJobs: boolean
+  ocrModeEnabled: boolean
   // Undo/Redo
   undoStack: Operation[]
   redoStack: Operation[]
@@ -146,6 +147,7 @@ export type AppActions = {
   toggleDebugMode: () => void
   toggleForceUniqueColors: () => void
   togglePrefillNewJobs: () => void
+  toggleOcrMode: () => void
   highlightPageKeywords: () => Promise<void>
   debugPageState: () => Promise<void>
   addSiteRule: (rule: SiteRule) => void

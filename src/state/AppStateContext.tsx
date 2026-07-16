@@ -47,6 +47,7 @@ const defaultState: AppState = {
   ],
   forceUniqueColors: true,
   prefillNewJobs: true,
+  ocrModeEnabled: false,
   undoStack: [],
   redoStack: [],
   currentRecruiterName: undefined,
@@ -91,6 +92,7 @@ function normalizeLoadedState(s: Partial<AppState> | null): AppState {
     siteRules: s.siteRules ?? defaultState.siteRules,
     forceUniqueColors: s.forceUniqueColors ?? defaultState.forceUniqueColors,
     prefillNewJobs: s.prefillNewJobs ?? defaultState.prefillNewJobs,
+    ocrModeEnabled: s.ocrModeEnabled ?? defaultState.ocrModeEnabled,
     undoStack: [], // Don't persist undo/redo stacks
     redoStack: [],
     currentRecruiterName: s.currentRecruiterName,
@@ -112,6 +114,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         normalizedState.debugMode = settings.debugMode
         normalizedState.forceUniqueColors = settings.forceUniqueColors ?? normalizedState.forceUniqueColors
         normalizedState.prefillNewJobs = settings.prefillNewJobs ?? normalizedState.prefillNewJobs
+        normalizedState.ocrModeEnabled = settings.ocrModeEnabled ?? normalizedState.ocrModeEnabled
       }
       
       // Check if default siteRules are missing and add them
@@ -141,10 +144,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       debugMode: state.debugMode,
       forceUniqueColors: state.forceUniqueColors,
       prefillNewJobs: state.prefillNewJobs,
+      ocrModeEnabled: state.ocrModeEnabled,
     }
     const t = setTimeout(() => { saveSettings(settings) }, 300)
     return () => clearTimeout(t)
-  }, [state.darkMode, state.highlightInCoverLetter, state.autoAnalyze, state.debugMode, state.forceUniqueColors, state.prefillNewJobs])
+  }, [state.darkMode, state.highlightInCoverLetter, state.autoAnalyze, state.debugMode, state.forceUniqueColors, state.prefillNewJobs, state.ocrModeEnabled])
 
   // Save site rules whenever they change
   useEffect(() => {
@@ -921,6 +925,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }))
   }, [])
 
+  const toggleOcrMode = useCallback(() => {
+    setState(prev => ({
+      ...prev,
+      ocrModeEnabled: !prev.ocrModeEnabled
+    }))
+  }, [])
+
 
   const extractJobIdFromUrl = useCallback(async (): Promise<string | null> => {
     const api = (window as any).browser ?? (window as any).chrome
@@ -1037,6 +1048,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       toggleDebugMode,
       toggleForceUniqueColors,
       togglePrefillNewJobs,
+      toggleOcrMode,
       highlightPageKeywords,
       debugPageState,
       addSiteRule,
@@ -1047,7 +1059,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       extractJobDataFromPage,
       extractJobIdFromUrl,
     }
-  }), [state, addParagraph, addParagraphAt, updateParagraph, deleteParagraph, addKeyword, updateKeyword, removeKeyword, moveKeyword, transferKeyword, setParagraphColor, reassignParagraphColors, reorderParagraphs, addJob, updateJob, deleteJob, reorderJobs, addJobLink, removeJobLink, addPdfItem, updatePdfItem, deletePdfItem, reorderPdfItems, undo, redo, executeOperation, setJobPostingRaw, analyzeNow, generateCoverLetter, saveToFile, loadFromFile, pasteFromClipboard, analyzeCurrentPage, toggleDarkMode, toggleHighlightInCoverLetter, toggleAutoAnalyze, toggleDebugMode, toggleForceUniqueColors, togglePrefillNewJobs, highlightPageKeywords, debugPageState, addSiteRule, updateSiteRule, removeSiteRule, loadSiteRulesFromFile, saveSiteRulesToFile, extractJobDataFromPage, extractJobIdFromUrl])
+  }), [state, addParagraph, addParagraphAt, updateParagraph, deleteParagraph, addKeyword, updateKeyword, removeKeyword, moveKeyword, transferKeyword, setParagraphColor, reassignParagraphColors, reorderParagraphs, addJob, updateJob, deleteJob, reorderJobs, addJobLink, removeJobLink, addPdfItem, updatePdfItem, deletePdfItem, reorderPdfItems, undo, redo, executeOperation, setJobPostingRaw, analyzeNow, generateCoverLetter, saveToFile, loadFromFile, pasteFromClipboard, analyzeCurrentPage, toggleDarkMode, toggleHighlightInCoverLetter, toggleAutoAnalyze, toggleDebugMode, toggleForceUniqueColors, togglePrefillNewJobs, toggleOcrMode, highlightPageKeywords, debugPageState, addSiteRule, updateSiteRule, removeSiteRule, loadSiteRulesFromFile, saveSiteRulesToFile, extractJobDataFromPage, extractJobIdFromUrl])
 
   return (
     <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>

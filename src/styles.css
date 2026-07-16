@@ -460,6 +460,11 @@ body.dark-mode textarea::placeholder {
   to { opacity: 1; }
 }
 
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
 .burger-menu-sidebar {
   position: fixed;
   top: 0;

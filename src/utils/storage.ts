@@ -10,6 +10,7 @@ export type AppSettings = {
   debugMode: boolean
   forceUniqueColors: boolean
   prefillNewJobs: boolean
+  ocrModeEnabled: boolean
 }
 
 function getStorageApi(): any | null {
